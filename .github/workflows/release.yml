@@ -1,0 +1,69 @@
+name: Release HeartFruit
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-heartfruit
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build HeartFruit and run NeoForge GameTests
+        run: ./gradlew --no-daemon --console=plain build runGameTestServer
+
+      - name: Verify the release JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          jar="build/libs/HeartFruit-$version.jar"
+          unzip -tq "$jar"
+          unzip -p "$jar" LICENSE | cmp - LICENSE
+          metadata=$(unzip -p "$jar" META-INF/neoforge.mods.toml)
+          grep -Fx 'modId="heartfruit"' <<< "$metadata"
+          grep -Fx "version=\"$version\"" <<< "$metadata"
+          if unzip -Z1 "$jar" | grep -E '/(FruitData|FruitGameTests)([$.]|$)'; then
+            echo "::error::The release JAR contains development classes."
+            exit 1
+          fi
+          cp "$jar" build/HeartFruit.jar
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          minecraft=$(sed -n 's/^minecraft_version=//p' gradle.properties)
+          neo=$(sed -n 's/^neo_version=//p' gradle.properties)
+          [[ -n "$VERSION" && -n "$minecraft" && -n "$neo" ]]
+
+          tag="v$VERSION-build.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" build/HeartFruit.jar \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "HeartFruit $VERSION · Minecraft $minecraft · Build $GITHUB_RUN_NUMBER" \
+            --notes "Requires Minecraft Java Edition $minecraft, NeoForge $neo or later, and Java 21."
+
+          echo "[Download HeartFruit.jar]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/HeartFruit.jar)" >> "$GITHUB_STEP_SUMMARY"
