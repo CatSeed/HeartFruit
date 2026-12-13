@@ -67,7 +67,7 @@ jobs:
             echo "::error::The release JAR contains development classes."
             exit 1
           fi
-          cp "$jar" build/HeartFruit.jar
+          echo "RELEASE_JAR=$jar" >> "$GITHUB_ENV"
 
       - name: Publish to GitHub Releases
         shell: bash
@@ -79,9 +79,10 @@ jobs:
           neo=$(sed -n 's/^neo_version=//p' gradle.properties)
           [[ -n "$minecraft" && -n "$neo" ]]
 
-          gh release create "$RELEASE_TAG" build/HeartFruit.jar \
+          filename=$(basename "$RELEASE_JAR")
+          gh release create "$RELEASE_TAG" "$RELEASE_JAR" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "HeartFruit $VERSION · Minecraft $minecraft" \
             --notes "Requires Minecraft Java Edition $minecraft, NeoForge $neo or later, and Java 21."
 
-          echo "[Download HeartFruit.jar]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/HeartFruit.jar)" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Download $filename]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$filename)" >> "$GITHUB_STEP_SUMMARY"
