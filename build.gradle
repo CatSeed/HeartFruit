@@ -1,0 +1,118 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.150'
+    id 'idea'
+}
+
+version = mod_version
+group = mod_group_id
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    main.resources {
+        srcDir 'src/generated/resources'
+        exclude '**/.cache/**', '**/*.bbmodel'
+    }
+    // Data generators and GameTests are available to dev runs only.
+    dev {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    // Keep the JAR test client independent of main's code and dependencies.
+    jarTest {}
+}
+
+def prepareTestStructures = tasks.register('prepareTestStructures', Copy) {
+    from 'src/dev/gameteststructures'
+    into layout.buildDirectory.dir('gametest/gameteststructures')
+}
+
+def stageTestJar = tasks.register('stageTestJar', Copy) {
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('test-client/mods')
+    rename { 'HeartFruit.jar' }
+}
+
+neoForge {
+    version = project.neo_version
+    addModdingDependenciesTo(sourceSets.dev)
+    addModdingDependenciesTo(sourceSets.jarTest)
+    parchment {
+        minecraftVersion = project.parchment_minecraft_version
+        mappingsVersion = project.parchment_mappings_version
+    }
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.dev
+        }
+    }
+    runs {
+        client {
+            client()
+        }
+        jarClient {
+            client()
+            sourceSet = sourceSets.jarTest
+            loadedMods = []
+            taskBefore stageTestJar
+            gameDirectory = project.file('test-client')
+        }
+        server {
+            server()
+            gameDirectory = project.file('run-server')
+            programArgument '--nogui'
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('gametest')
+            taskBefore prepareTestStructures
+        }
+        data {
+            data()
+            gameDirectory = project.file('run-data')
+            programArguments.addAll '--mod', project.mod_id, '--all',
+                '--output', file('src/generated/resources').absolutePath,
+                '--existing', file('src/main/resources').absolutePath
+        }
+        configureEach {
+            sourceSet.convention(sourceSets.dev)
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+}
+
+configurations {
+    devRuntimeClasspath.extendsFrom localRuntime
+}
+
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def values = [
+        minecraft_version_range: "[${minecraft_version}]",
+        neo_version: neo_version,
+        loader_version_range: loader_version_range,
+        mod_id: mod_id,
+        mod_name: mod_name,
+        mod_name_zh: mod_name_zh,
+        mod_license: mod_license,
+        mod_version: mod_version
+    ]
+    inputs.properties values
+    filteringCharset = 'UTF-8'
+    expand values
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/sources/modMetadata')
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.named('processResources') {
+    from('LICENSE')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+idea.module.downloadSources = true

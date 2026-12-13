@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name} | ${mod_name_zh}"
+authors="CatSeed"
+logoFile="pack_icon.png"
+displayURL="https://github.com/CatSeed/HeartFruit"
+description='''
+Grow your maximum health with ${mod_name} or try surviving with one heart using Fading ${mod_name}. Sneak and use a fruit to upgrade the held stack with blaze powder.
+
+吃下生命之果有机会永久提高生命上限，也可以用褪命之果挑战一颗心生存。手持果实潜行右键，用烈焰粉强化手中整组果实。
+'''
+
+[[dependencies.${mod_id}]]
+modId="neoforge"
+type="required"
+versionRange="[${neo_version},)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="minecraft"
+type="required"
+versionRange="${minecraft_version_range}"
+ordering="NONE"
+side="BOTH"
