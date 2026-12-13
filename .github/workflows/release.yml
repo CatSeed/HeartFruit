@@ -22,6 +22,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+            echo "::error::Expected mod_version in X.Y.Z format in gradle.properties."
+            exit 1
+          fi
+
+          tag="v$version"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Bump mod_version before releasing again."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
       - name: Set up Java 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -36,19 +57,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^mod_version=//p' gradle.properties)
-          jar="build/libs/HeartFruit-$version.jar"
+          jar="build/libs/HeartFruit-$VERSION.jar"
           unzip -tq "$jar"
           unzip -p "$jar" LICENSE | cmp - LICENSE
           metadata=$(unzip -p "$jar" META-INF/neoforge.mods.toml)
           grep -Fx 'modId="heartfruit"' <<< "$metadata"
-          grep -Fx "version=\"$version\"" <<< "$metadata"
+          grep -Fx "version=\"$VERSION\"" <<< "$metadata"
           if unzip -Z1 "$jar" | grep -E '/(FruitData|FruitGameTests)([$.]|$)'; then
             echo "::error::The release JAR contains development classes."
             exit 1
           fi
           cp "$jar" build/HeartFruit.jar
-          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Publish to GitHub Releases
         shell: bash
@@ -58,12 +77,11 @@ jobs:
           set -euo pipefail
           minecraft=$(sed -n 's/^minecraft_version=//p' gradle.properties)
           neo=$(sed -n 's/^neo_version=//p' gradle.properties)
-          [[ -n "$VERSION" && -n "$minecraft" && -n "$neo" ]]
+          [[ -n "$minecraft" && -n "$neo" ]]
 
-          tag="v$VERSION-build.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" build/HeartFruit.jar \
+          gh release create "$RELEASE_TAG" build/HeartFruit.jar \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "HeartFruit $VERSION · Minecraft $minecraft · Build $GITHUB_RUN_NUMBER" \
+            --title "HeartFruit $VERSION · Minecraft $minecraft" \
             --notes "Requires Minecraft Java Edition $minecraft, NeoForge $neo or later, and Java 21."
 
-          echo "[Download HeartFruit.jar]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/HeartFruit.jar)" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Download HeartFruit.jar]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/HeartFruit.jar)" >> "$GITHUB_STEP_SUMMARY"
